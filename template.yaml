@@ -1,0 +1,72 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Scam Call Detector - Backend Infrastructure
+
+Globals:
+  Function:
+    Timeout: 60
+    Runtime: python3.11
+    Environment:
+      Variables:
+        S3_BUCKET: the-kopicoders-2026-test-1
+        BEDROCK_REGION: ap-southeast-1
+        BEDROCK_MODEL_ID: anthropic.claude-3-haiku-20240307-v1:0
+        TRANSCRIBE_LANG: en-US
+
+Resources:
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteAudioDaily
+            Status: Enabled
+            ExpirationInDays: 1
+
+  ScamApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowMethods: "'POST,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+
+  AnalyzeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.handler
+      CodeUri: src/
+      Policies:
+        - S3CrudPolicy:
+            BucketName: the-kopicoders-2026-test-1
+        - Statement:
+            - Effect: Allow
+              Action:
+                - transcribe:StartTranscriptionJob
+                - transcribe:GetTranscriptionJob
+              Resource: '*'
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        PostAnalyze:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ScamApi
+            Path: /analyze
+            Method: POST
+        OptionsAnalyze:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ScamApi
+            Path: /analyze
+            Method: OPTIONS
+
+Outputs:
+  ApiUrl:
+    Description: Paste this into frontend/.env as VITE_API_URL
+    Value: !Sub 'https://${ScamApi}.execute-api.${AWS::Region}.amazonaws.com/prod/analyze'
+    Export:
+      Name: ScamDetectorApiUrl-1
